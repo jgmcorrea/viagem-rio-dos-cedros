@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f5f4a">
+  <title>Viagem · Rio dos Cedros</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <h1>Rio dos Cedros</h1>
+      <p class="sub">Casa Krueger · 28/12 a 03/01</p>
+    </div>
+    <button id="btn-eu" class="eu" hidden></button>
+  </header>
+
+  <main id="app">
+    <p class="carregando">Carregando…</p>
+  </main>
+
+  <nav id="abas" class="abas" hidden>
+    <button data-aba="cardapio" class="ativa"><span>🍽️</span>Cardápio</button>
+    <button data-aba="compras"><span>🛒</span>Compras</button>
+    <button data-aba="casa"><span>🏡</span>A casa</button>
+    <button data-aba="pessoas"><span>👥</span>Quem vai</button>
+  </nav>
+
+  <dialog id="modal"><div id="modal-corpo"></div></dialog>
+  <div id="aviso" class="aviso" hidden></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

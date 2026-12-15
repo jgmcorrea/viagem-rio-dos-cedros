@@ -1,0 +1,17 @@
+{
+  "name": "viagem",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "SUPABASE_URL": "https://wengqckoknqqgeucgubg.supabase.co",
+    "FIM_SESSAO": "2027-01-10T23:59:59-03:00"
+  }
+  // Segredos (cadastrar no Cloudflare, nunca no código):
+  //   SENHA_GRUPO          senha que o grupo usa para entrar
+  //   SUPABASE_SERVICE_KEY chave secreta (service_role) do projeto do Supabase
+}
