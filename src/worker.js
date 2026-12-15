@@ -87,7 +87,7 @@ async function api(request, env, url) {
     if (c.prato_id && !UUID.test(c.prato_id)) return json({ erro: 'Prato inválido.' }, 400);
     const itemId = await db.rpc('vg_garantir_item', {
       p_nome: nome,
-      p_categoria: String(c.categoria || 'outros'),
+      p_categoria: 'outros',
       p_unidade: String(c.unidade || 'un').slice(0, 20),
     });
     const linha = await db.insert('vg_ingredientes', {
@@ -100,6 +100,61 @@ async function api(request, env, url) {
       alterado_em: new Date().toISOString(),
     });
     return json(linha);
+  }
+
+  // Editar um ingrediente já cadastrado (nome do item, quantidade, unidade)
+  if (partes[0] === 'ingrediente' && partes[1] && metodo === 'PATCH') {
+    if (!UUID.test(partes[1])) return json({ erro: 'Ingrediente inválido.' }, 400);
+    const c = await request.json();
+    const nome = String(c.nome_item || '').trim().slice(0, 80);
+    if (!nome) return json({ erro: 'Informe o item.' }, 400);
+    const unidade = String(c.unidade || 'un').slice(0, 20);
+    const itemId = await db.rpc('vg_garantir_item', { p_nome: nome, p_categoria: 'outros', p_unidade: unidade });
+    const linha = await db.update('vg_ingredientes', partes[1], {
+      item_id: itemId,
+      quantidade: Number(c.quantidade) || 0,
+      unidade,
+      alterado_por: quem,
+      alterado_em: new Date().toISOString(),
+    });
+    return json(linha);
+  }
+
+  // Copiar os pratos (com ingredientes) de uma refeição para outras; troca os pratos que já existiam lá
+  if (partes[0] === 'copiar' && metodo === 'POST') {
+    const c = await request.json();
+    const origem = String(c.origem || '');
+    const destinos = Array.isArray(c.destinos) ? c.destinos.map(String) : [];
+    if (!UUID.test(origem) || !destinos.length || destinos.length > 20 || destinos.some((d) => !UUID.test(d) || d === origem)) {
+      return json({ erro: 'Escolha para onde copiar.' }, 400);
+    }
+    const pratos = await db.get(`vg_pratos?select=*&refeicao_id=eq.${origem}&order=alterado_em`);
+    if (!pratos.length) return json({ erro: 'Essa refeição ainda não tem pratos.' }, 400);
+    const ings = await db.get(`vg_ingredientes?select=*&prato_id=in.(${pratos.map((p) => p.id).join(',')})`);
+    const agora = new Date().toISOString();
+    const novosPratos = [];
+    const novosIngs = [];
+    for (const d of destinos) {
+      for (const p of pratos) {
+        const id = crypto.randomUUID();
+        novosPratos.push({ id, refeicao_id: d, nome: p.nome, observacoes: p.observacoes, alterado_por: quem, alterado_em: agora });
+        for (const g of ings.filter((x) => x.prato_id === p.id)) {
+          novosIngs.push({
+            prato_id: id,
+            item_id: g.item_id,
+            quantidade: g.quantidade,
+            unidade: g.unidade,
+            observacao: g.observacao,
+            alterado_por: quem,
+            alterado_em: agora,
+          });
+        }
+      }
+    }
+    await db.removeOnde('vg_pratos', `refeicao_id=in.(${destinos.join(',')})`);
+    await db.insertMany('vg_pratos', novosPratos);
+    if (novosIngs.length) await db.insertMany('vg_ingredientes', novosIngs);
+    return json({ ok: true, copiados: destinos.length });
   }
 
   // Quem compra / situação de um item da lista (cria ou atualiza)
@@ -160,6 +215,8 @@ function supabase(env) {
     update: async (t, id, linha) =>
       (await chama(`${t}?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(linha), headers: volta }))[0],
     remove: (t, id) => chama(`${t}?id=eq.${id}`, { method: 'DELETE' }),
+    removeOnde: (t, filtro) => chama(`${t}?${filtro}`, { method: 'DELETE' }),
+    insertMany: (t, linhas) => chama(t, { method: 'POST', body: JSON.stringify(linhas) }),
     rpc: (fn, args) => chama(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) }),
   };
 }

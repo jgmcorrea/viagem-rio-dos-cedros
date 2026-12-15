@@ -112,3 +112,6 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%);
   background: #222; color: #fff; padding: 10px 16px; border-radius: 99px; font-size: .9rem; z-index: 20;
 }
+.acoes-ing { display: flex; gap: 2px; flex-shrink: 0; }
+.edicao-ing { padding: 8px 0 12px; border-bottom: 1px solid var(--linha); }
+.titulo-editavel { font-size: 1.15rem; font-weight: 700; }

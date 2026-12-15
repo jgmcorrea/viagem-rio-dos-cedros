@@ -9,16 +9,7 @@ const S = {
   filtroFalta: false,
 };
 
-const TIPOS = { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Lanche', jantar: 'Jantar', ceia: 'Ceia de Réveillon' };
-const CATEGORIAS = {
-  acougue: 'Açougue',
-  hortifruti: 'Hortifrúti',
-  mercearia: 'Mercearia',
-  bebidas: 'Bebidas',
-  limpeza_casa: 'Limpeza e casa',
-  hobbit: 'Hobbit',
-  outros: 'Outros',
-};
+const TIPOS = { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Café da tarde', jantar: 'Jantar', ceia: 'Ceia de Réveillon' };
 const STATUS = { a_comprar: 'A comprar', comprado: 'Comprado', levo_de_casa: 'Levo de casa' };
 const UNIDADES = ['un', 'kg', 'g', 'L', 'ml', 'pacote', 'caixa', 'lata', 'garrafa', 'dúzia', 'maço', 'pote', 'saco'];
 
@@ -208,6 +199,7 @@ function renderRefeicao(r) {
       }
     </ul>
     <button class="btn link peq" data-novo-prato="${r.id}">+ prato</button>
+    ${pratos.length ? `<button class="btn link peq" data-ref="${r.id}">copiar para outros dias</button>` : ''}
   </div>`;
 }
 
@@ -257,6 +249,7 @@ function modalRefeicao(id) {
     <label for="r-obs">Observações</label>
     <input id="r-obs" value="${esc(r.observacoes || '')}" placeholder="Ex.: churrasco, fogão a lenha">
     <p>${alterado(r)}</p>
+    ${blocoCopiar(r)}
     <div class="linha-botoes">
       <button class="btn" id="r-ok">Salvar</button>
       <button class="btn sec" id="r-x">Fechar</button>
@@ -268,11 +261,48 @@ function modalRefeicao(id) {
     fecharModal();
     await salvar(`refeicoes/${id}`, 'PATCH', { cozinheiros, observacoes: $('#r-obs').value.trim() || null }, 'Salvo');
   };
+  if ($('#cp-ok')) {
+    $('#cp-todos').onclick = () => document.querySelectorAll('#cp-dias input').forEach((i) => (i.checked = true));
+    $('#cp-ok').onclick = async () => {
+      const destinos = [...document.querySelectorAll('#cp-dias input:checked')].map((i) => i.value);
+      if (!destinos.length) return aviso('Marque pelo menos um dia');
+      const trocar = destinos.filter((d) => S.d.pratos.some((p) => p.refeicao_id === d)).length;
+      if (trocar && !confirm(`${trocar} dia(s) marcado(s) já têm pratos, e eles serão trocados por estes. Continuar?`)) return;
+      fecharModal();
+      await salvar('copiar', 'POST', { origem: id, destinos }, `Copiado para ${destinos.length} dia(s)`);
+    };
+  }
   $('#r-del').onclick = async () => {
     if (!confirm('Apagar esta refeição e os pratos dela?')) return;
     fecharModal();
     await salvar(`refeicoes/${id}`, 'DELETE', null, 'Refeição apagada');
   };
+}
+
+// Copiar os pratos desta refeição para a mesma refeição em outros dias
+function blocoCopiar(r) {
+  const nPratos = S.d.pratos.filter((p) => p.refeicao_id === r.id).length;
+  if (!nPratos) return '';
+  const outras = S.d.refeicoes
+    .filter((x) => x.tipo === r.tipo && x.id !== r.id)
+    .sort((a, b) => a.data.localeCompare(b.data));
+  if (!outras.length) return '';
+  return `<h3 style="margin-top:16px">Copiar para outros dias</h3>
+    <p class="meta">Copia ${nPratos === 1 ? 'o prato' : `os ${nPratos} pratos`} desta refeição, com os ingredientes, para o ${esc(TIPOS[r.tipo].toLowerCase())} dos dias marcados. Cada dia entra na lista de compras.</p>
+    <div class="checks" id="cp-dias">
+      ${outras
+        .map((x) => {
+          const tem = S.d.pratos.filter((p) => p.refeicao_id === x.id).length;
+          return `<label><input type="checkbox" value="${x.id}" ${tem ? '' : 'checked'}> ${esc(fmtData(x.data).dia)}${
+            tem ? ' <span class="meta">(já tem pratos)</span>' : ''
+          }</label>`;
+        })
+        .join('')}
+    </div>
+    <div class="linha-botoes">
+      <button class="btn" id="cp-ok">Copiar</button>
+      <button class="btn sec" id="cp-todos">Marcar todos</button>
+    </div>`;
 }
 
 function novoPrato(refeicaoId) {
@@ -295,27 +325,24 @@ function novoPrato(refeicaoId) {
   };
 }
 
-function formIngrediente(prefixo) {
+function formIngrediente(prefixo, g) {
+  const it = g ? S.d.itens.find((i) => i.id === g.item_id) : null;
+  const un = g?.unidade || 'un';
   return `
     <datalist id="${prefixo}-lista">${S.d.itens.map((i) => `<option value="${esc(i.nome)}">`).join('')}</datalist>
     <label>Item</label>
-    <input id="${prefixo}-item" list="${prefixo}-lista" placeholder="Ex.: cebola" autocomplete="off">
+    <input id="${prefixo}-item" list="${prefixo}-lista" placeholder="Ex.: cebola" autocomplete="off" value="${esc(it?.nome || '')}">
     <div class="grade-2">
-      <div><label>Quantidade</label><input id="${prefixo}-qtd" type="number" inputmode="decimal" step="any" min="0"></div>
-      <div><label>Unidade</label><select id="${prefixo}-un">${UNIDADES.map((u) => `<option>${esc(u)}</option>`).join('')}</select></div>
-    </div>
-    <label>Categoria (só para item novo)</label>
-    <select id="${prefixo}-cat">${Object.entries(CATEGORIAS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>`;
+      <div><label>Quantidade</label><input id="${prefixo}-qtd" type="number" inputmode="decimal" step="any" min="0" value="${g ? esc(g.quantidade) : ''}"></div>
+      <div><label>Unidade</label><select id="${prefixo}-un">${UNIDADES.map((u) => `<option ${u === un ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
+    </div>`;
 }
 
 function ligarFormIngrediente(prefixo) {
-  // Ao escolher um item já cadastrado, preenche unidade e categoria
+  // Ao escolher um item já cadastrado, preenche a unidade
   $(`#${prefixo}-item`).addEventListener('change', (e) => {
     const it = S.d.itens.find((i) => i.nome.toLowerCase() === e.target.value.trim().toLowerCase());
-    if (it) {
-      $(`#${prefixo}-un`).value = UNIDADES.includes(it.unidade_padrao) ? it.unidade_padrao : 'un';
-      $(`#${prefixo}-cat`).value = it.categoria;
-    }
+    if (it) $(`#${prefixo}-un`).value = UNIDADES.includes(it.unidade_padrao) ? it.unidade_padrao : 'un';
   });
 }
 
@@ -324,8 +351,58 @@ function lerFormIngrediente(prefixo) {
     nome_item: $(`#${prefixo}-item`).value.trim(),
     quantidade: Number(String($(`#${prefixo}-qtd`).value).replace(',', '.')) || 0,
     unidade: $(`#${prefixo}-un`).value,
-    categoria: $(`#${prefixo}-cat`).value,
   };
+}
+
+// Linha de um ingrediente com Editar e Remover; ao editar, vira um formulário no lugar
+function linhaIngrediente(g) {
+  const it = S.d.itens.find((i) => i.id === g.item_id);
+  return `<div class="ingrediente" data-linha-ing="${g.id}">
+    <span>${esc(it?.nome || '?')} <span class="qtd">${esc(fmtQtd(g.quantidade))} ${esc(g.unidade)}</span></span>
+    <span class="acoes-ing">
+      <button class="btn link peq" data-edit-ing="${g.id}">editar</button>
+      <button class="btn link peq" data-del-ing="${g.id}">remover</button>
+    </span>
+  </div>`;
+}
+
+function ligarLinhasIngrediente(raiz, depois) {
+  raiz.querySelectorAll('[data-del-ing]').forEach(
+    (b) =>
+      (b.onclick = async () => {
+        await api(`ingredientes/${b.dataset.delIng}`, 'DELETE');
+        await recarregar();
+        depois();
+        aviso('Removido');
+      })
+  );
+  raiz.querySelectorAll('[data-edit-ing]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        const g = S.d.ingredientes.find((x) => x.id === b.dataset.editIng);
+        if (!g) return;
+        const linha = raiz.querySelector(`[data-linha-ing="${g.id}"]`);
+        const pre = 'ed' + g.id.slice(0, 8);
+        linha.outerHTML = `<div class="edicao-ing" data-linha-ing="${g.id}">
+          ${formIngrediente(pre, g)}
+          <div class="linha-botoes">
+            <button class="btn" id="${pre}-ok">Salvar</button>
+            <button class="btn sec" id="${pre}-x">Cancelar</button>
+          </div>
+        </div>`;
+        ligarFormIngrediente(pre);
+        $(`#${pre}-qtd`).focus();
+        $(`#${pre}-x`).onclick = depois;
+        $(`#${pre}-ok`).onclick = async () => {
+          const dados = lerFormIngrediente(pre);
+          if (!dados.nome_item) return aviso('Informe o item');
+          await api(`ingrediente/${g.id}`, 'PATCH', dados);
+          await recarregar();
+          depois();
+          aviso('Salvo');
+        };
+      })
+  );
 }
 
 function modalPrato(id) {
@@ -333,59 +410,46 @@ function modalPrato(id) {
   if (!p) return fecharModal();
   const r = S.d.refeicoes.find((x) => x.id === p.refeicao_id);
   const ings = S.d.ingredientes.filter((g) => g.prato_id === id);
-  const item = (iid) => S.d.itens.find((i) => i.id === iid);
   abrirModal(`
-    <h2>${esc(p.nome)}</h2>
+    <label for="p-nome">Nome do prato</label>
+    <input id="p-nome" class="titulo-editavel" value="${esc(p.nome)}">
     <p class="meta">${esc(TIPOS[r?.tipo] || '')} · ${esc(r ? fmtData(r.data).dia : '')} · quantidades para 8 pessoas</p>
-    <div>
-      ${
-        ings
-          .map(
-            (g) => `<div class="ingrediente">
-              <span>${esc(item(g.item_id)?.nome || '?')} <span class="qtd">${esc(fmtQtd(g.quantidade))} ${esc(g.unidade)}</span></span>
-              <button class="btn link peq" data-del-ing="${g.id}">remover</button>
-            </div>`
-          )
-          .join('') || '<p class="vazio">Nenhum ingrediente ainda.</p>'
-      }
+    <div id="p-ings">
+      ${ings.map(linhaIngrediente).join('') || '<p class="vazio">Nenhum ingrediente ainda.</p>'}
     </div>
     <h3 style="margin-top:16px">Adicionar ingrediente</h3>
     ${formIngrediente('pi')}
     <div class="linha-botoes"><button class="btn" id="pi-ok">Adicionar</button></div>
-    <label for="p-nome" style="margin-top:18px">Nome do prato</label>
-    <input id="p-nome" value="${esc(p.nome)}">
-    <label for="p-obs">Observações</label>
+    <label for="p-obs" style="margin-top:18px">Observações</label>
     <input id="p-obs" value="${esc(p.observacoes || '')}" placeholder="Ex.: receita da Marcia">
+    <p class="meta">O nome e as observações são salvos quando você sai do campo.</p>
     <p>${alterado(p)}</p>
     <div class="linha-botoes">
-      <button class="btn sec" id="p-ok">Salvar nome</button>
       <button class="btn sec" id="p-x">Fechar</button>
       <button class="btn perigo" id="p-del">Apagar prato</button>
     </div>`);
+  const reabrir = () => modalPrato(id);
   ligarFormIngrediente('pi');
+  ligarLinhasIngrediente($('#p-ings'), reabrir);
   $('#p-x').onclick = fecharModal;
   $('#pi-ok').onclick = async () => {
     const dados = lerFormIngrediente('pi');
     if (!dados.nome_item) return aviso('Informe o item');
     await api('ingrediente', 'POST', { ...dados, prato_id: id });
     await recarregar();
-    modalPrato(id);
+    reabrir();
     aviso('Ingrediente adicionado');
   };
-  modal.querySelectorAll('[data-del-ing]').forEach(
-    (b) =>
-      (b.onclick = async () => {
-        await api(`ingredientes/${b.dataset.delIng}`, 'DELETE');
-        await recarregar();
-        modalPrato(id);
-      })
-  );
-  $('#p-ok').onclick = async () => {
-    await api(`pratos/${id}`, 'PATCH', { nome: $('#p-nome').value.trim() || p.nome, observacoes: $('#p-obs').value.trim() || null });
+  const salvarCampos = async () => {
+    const nome = $('#p-nome').value.trim() || p.nome;
+    const observacoes = $('#p-obs').value.trim() || null;
+    if (nome === p.nome && observacoes === (p.observacoes || null)) return;
+    await api(`pratos/${id}`, 'PATCH', { nome, observacoes });
     await recarregar();
-    modalPrato(id);
     aviso('Salvo');
   };
+  $('#p-nome').onchange = salvarCampos;
+  $('#p-obs').onchange = salvarCampos;
   $('#p-del').onclick = async () => {
     if (!confirm('Apagar este prato e os ingredientes dele?')) return;
     fecharModal();
@@ -402,7 +466,7 @@ function renderCompras() {
   const total = S.d.lista.length;
   const semDono = S.d.lista.filter((l) => !l.responsavel_id).length;
   const falta = S.d.lista.filter((l) => l.status === 'a_comprar').length;
-  const porCat = agrupar(lista, (l) => l.categoria);
+  lista = [...lista].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   const opPessoas = (sel) =>
     `<option value="">Ninguém ainda</option>` +
     S.d.pessoas.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.nome)}</option>`).join('');
@@ -419,11 +483,9 @@ function renderCompras() {
       <button class="chip" id="f-zap">Copiar para o WhatsApp</button>
     </div>
     ${
-      Object.keys(CATEGORIAS)
-        .filter((c) => porCat[c])
-        .map(
-          (c) => `<section class="cartao"><h2>${esc(CATEGORIAS[c])}</h2>
-          ${porCat[c]
+      lista.length
+        ? `<section class="cartao"><h2>Lista de compras</h2>
+          ${lista
             .map(
               (l) => `<div class="item ${l.status !== 'a_comprar' ? 'feito' : ''}">
               <div class="item-topo"><span class="item-nome">${esc(l.nome)}</span><span class="qtd">${esc(fmtQtd(l.quantidade))} ${esc(l.unidade)}</span></div>
@@ -440,8 +502,7 @@ function renderCompras() {
             )
             .join('')}
         </section>`
-        )
-        .join('') || '<p class="vazio">Nada na lista com esse filtro. Os itens entram aqui quando vocês adicionam ingredientes nos pratos.</p>'
+        : '<p class="vazio">Nada na lista com esse filtro. Os itens entram aqui quando vocês adicionam ingredientes nos pratos.</p>'
     }
     <section class="cartao">
       <h2>Item avulso</h2>
@@ -471,22 +532,13 @@ function renderCompras() {
       (i.onchange = () =>
         salvar(`compras/${i.dataset.valor}`, 'PUT', { valor_pago: i.value === '' ? null : Number(i.value) }, 'Salvo'))
   );
-  app.querySelectorAll('[data-del-av]').forEach(
-    (b) => (b.onclick = () => salvar(`ingredientes/${b.dataset.delAv}`, 'DELETE', null, 'Removido'))
-  );
+  if ($('#av-lista')) ligarLinhasIngrediente($('#av-lista'), render);
 }
 
 function renderAvulsos() {
   const avs = S.d.ingredientes.filter((g) => !g.prato_id);
   if (!avs.length) return '';
-  return `<h3 style="margin-top:14px">Avulsos já na lista</h3>` +
-    avs
-      .map((g) => {
-        const it = S.d.itens.find((i) => i.id === g.item_id);
-        return `<div class="ingrediente"><span>${esc(it?.nome || '?')} <span class="qtd">${esc(fmtQtd(g.quantidade))} ${esc(g.unidade)}</span></span>
-          <button class="btn link peq" data-del-av="${g.id}">remover</button></div>`;
-      })
-      .join('');
+  return `<h3 style="margin-top:14px">Avulsos já na lista</h3><div id="av-lista">${avs.map(linhaIngrediente).join('')}</div>`;
 }
 
 async function copiarLista() {
@@ -494,15 +546,11 @@ async function copiarLista() {
   const euId = S.d.pessoas.find((p) => p.nome === S.eu)?.id;
   if (S.filtroMeus) lista = lista.filter((l) => l.responsavel_id === euId);
   if (S.filtroFalta) lista = lista.filter((l) => l.status === 'a_comprar');
-  const porCat = agrupar(lista, (l) => l.categoria);
-  let txt = '*Lista de compras · Rio dos Cedros*\n';
-  for (const c of Object.keys(CATEGORIAS)) {
-    if (!porCat[c]) continue;
-    txt += `\n*${CATEGORIAS[c]}*\n`;
-    for (const l of porCat[c]) {
-      const marca = l.status === 'a_comprar' ? '☐' : '☑';
-      txt += `${marca} ${l.nome}: ${fmtQtd(l.quantidade)} ${l.unidade}${l.responsavel ? ` (${l.responsavel})` : ''}\n`;
-    }
+  lista = [...lista].sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+  let txt = '*Lista de compras · Rio dos Cedros*\n\n';
+  for (const l of lista) {
+    const marca = l.status === 'a_comprar' ? '☐' : '☑';
+    txt += `${marca} ${l.nome}: ${fmtQtd(l.quantidade)} ${l.unidade}${l.responsavel ? ` (${l.responsavel})` : ''}\n`;
   }
   try {
     await navigator.clipboard.writeText(txt);
