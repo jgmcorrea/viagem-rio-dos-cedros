@@ -102,6 +102,42 @@ async function api(request, env, url) {
     return json(linha);
   }
 
+  // Vários ingredientes de uma vez (o site já separou o texto por ";")
+  if (partes[0] === 'ingredientes-lote' && metodo === 'POST') {
+    const c = await request.json();
+    if (c.prato_id && !UUID.test(c.prato_id)) return json({ erro: 'Prato inválido.' }, 400);
+    const itens = (Array.isArray(c.itens) ? c.itens : [])
+      .map((g) => ({
+        nome: String(g?.nome_item || '').trim().slice(0, 80),
+        quantidade: Number(g?.quantidade) || 0,
+        unidade: String(g?.unidade || 'un').slice(0, 20),
+      }))
+      .filter((g) => g.nome);
+    if (!itens.length) return json({ erro: 'Informe pelo menos um item.' }, 400);
+    if (itens.length > 30) return json({ erro: 'Coloque no máximo 30 de cada vez.' }, 400);
+    // Um item do catálogo por nome (sem diferença de maiúsculas)
+    const porNome = new Map();
+    for (const g of itens) if (!porNome.has(g.nome.toLowerCase())) porNome.set(g.nome.toLowerCase(), g);
+    const nomes = [...porNome.values()];
+    const ids = await Promise.all(
+      nomes.map((g) => db.rpc('vg_garantir_item', { p_nome: g.nome, p_categoria: 'outros', p_unidade: g.unidade }))
+    );
+    const idPorNome = new Map(nomes.map((g, i) => [g.nome.toLowerCase(), ids[i]]));
+    const agora = new Date().toISOString();
+    await db.insertMany(
+      'vg_ingredientes',
+      itens.map((g) => ({
+        prato_id: c.prato_id || null,
+        item_id: idPorNome.get(g.nome.toLowerCase()),
+        quantidade: g.quantidade,
+        unidade: g.unidade,
+        alterado_por: quem,
+        alterado_em: agora,
+      }))
+    );
+    return json({ ok: true, total: itens.length });
+  }
+
   // Editar um ingrediente já cadastrado (nome do item, quantidade, unidade)
   if (partes[0] === 'ingrediente' && partes[1] && metodo === 'PATCH') {
     if (!UUID.test(partes[1])) return json({ erro: 'Ingrediente inválido.' }, 400);

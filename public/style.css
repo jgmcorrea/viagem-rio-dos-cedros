@@ -115,3 +115,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .acoes-ing { display: flex; gap: 2px; flex-shrink: 0; }
 .edicao-ing { padding: 8px 0 12px; border-bottom: 1px solid var(--linha); }
 .titulo-editavel { font-size: 1.15rem; font-weight: 700; }
+
+.texto-ings{min-height:70px}
+.previa-ings{margin-top:6px;padding:4px 10px;border:1px dashed var(--linha);border-radius:10px}
+.erro{color:#b3261e}
+.btn:disabled{opacity:.5;cursor:default}

@@ -11,7 +11,107 @@ const S = {
 
 const TIPOS = { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Café da tarde', jantar: 'Jantar', ceia: 'Ceia de Réveillon' };
 const STATUS = { a_comprar: 'A comprar', comprado: 'Comprado', levo_de_casa: 'Levo de casa' };
-const UNIDADES = ['un', 'kg', 'g', 'L', 'ml', 'pacote', 'caixa', 'lata', 'garrafa', 'dúzia', 'maço', 'pote', 'saco'];
+const UNIDADES = ['un', 'kg', 'g', 'L', 'ml', 'xícara', 'colher de sopa', 'colher de chá', 'pacote', 'caixa', 'lata', 'garrafa', 'dúzia', 'maço', 'pote', 'saco', 'peça'];
+
+// Nome da unidade por extenso, no singular e no plural
+const UN_EXTENSO = {
+  un: ['unidade', 'unidades'], L: ['litro', 'litros'], 'xícara': ['xícara', 'xícaras'],
+  'colher de sopa': ['colher de sopa', 'colheres de sopa'], 'colher de chá': ['colher de chá', 'colheres de chá'],
+  pacote: ['pacote', 'pacotes'], caixa: ['caixa', 'caixas'], lata: ['lata', 'latas'], garrafa: ['garrafa', 'garrafas'],
+  'dúzia': ['dúzia', 'dúzias'], 'maço': ['maço', 'maços'], pote: ['pote', 'potes'], saco: ['saco', 'sacos'], 'peça': ['peça', 'peças'],
+};
+function fmtUn(unidade, qtd) {
+  const e = UN_EXTENSO[unidade];
+  return e ? e[Number(qtd) > 1 ? 1 : 0] : unidade;
+}
+function fmtQtdUn(qtd, unidade) {
+  return `${fmtQtd(qtd)} ${fmtUn(unidade, qtd)}`;
+}
+
+// Jeitos de escrever cada unidade no campo de texto (sem acento, minúsculas)
+const APELIDOS_UN = {};
+[
+  ['un', 'u', 'un', 'und', 'unid', 'unidade', 'unidades'],
+  ['kg', 'kg', 'kgs', 'k', 'quilo', 'quilos', 'kilo', 'kilos'],
+  ['g', 'g', 'gr', 'grs', 'grama', 'gramas'],
+  ['L', 'l', 'lt', 'lts', 'litro', 'litros'],
+  ['ml', 'ml', 'mls', 'mililitro', 'mililitros'],
+  ['xícara', 'x', 'xc', 'xic', 'xicara', 'xicaras', 'xicr'],
+  ['colher de sopa', 'cs', 'csp', 'csopa', 'colher de sopa', 'colheres de sopa', 'colher sopa', 'colheres sopa', 'c sopa', 'col sopa'],
+  ['colher de chá', 'cc', 'cch', 'ccha', 'colher de cha', 'colheres de cha', 'colher cha', 'colheres cha', 'c cha', 'col cha'],
+  ['pacote', 'pct', 'pcts', 'pac', 'pacote', 'pacotes'],
+  ['caixa', 'cx', 'cxs', 'caixa', 'caixas'],
+  ['lata', 'lata', 'latas'],
+  ['garrafa', 'gf', 'garrafa', 'garrafas'],
+  ['dúzia', 'dz', 'duzia', 'duzias'],
+  ['maço', 'mc', 'maco', 'macos'],
+  ['pote', 'pt', 'pote', 'potes'],
+  ['saco', 'sc', 'saco', 'sacos'],
+  ['peça', 'pc', 'pcs', 'peca', 'pecas'],
+].forEach(([u, ...apelidos]) => apelidos.forEach((a) => (APELIDOS_UN[a] = u)));
+
+function semAcento(t) {
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+function chaveUn(t) {
+  return semAcento(t.toLowerCase()).replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+}
+function numero(t) {
+  t = t.trim();
+  let m = t.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  if (m) return Number(m[1]) + Number(m[2]) / Number(m[3]);
+  m = t.match(/^(\d+)\/(\d+)$/);
+  if (m) return Number(m[1]) / Number(m[2]);
+  return Number(t.replace(',', '.'));
+}
+
+// "arroz 3 x" -> { nome: 'Arroz', quantidade: 3, unidade: 'xícara' }
+function lerLinhaIngrediente(texto) {
+  const t = texto.replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  const m = t.match(/\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?/);
+  let nome = t;
+  let quantidade = null;
+  let resto = '';
+  if (m) {
+    quantidade = numero(m[0]);
+    const antes = t.slice(0, m.index).trim();
+    const depois = t.slice(m.index + m[0].length).trim();
+    if (antes) {
+      nome = antes;
+      resto = depois;
+    } else {
+      // Quantidade primeiro: "3 x arroz", "2 kg de picanha"
+      const palavras = depois.split(' ');
+      let achou = 0;
+      for (let n = Math.min(3, palavras.length); n >= 1 && !achou; n--) {
+        if (APELIDOS_UN[chaveUn(palavras.slice(0, n).join(' '))]) achou = n;
+      }
+      resto = palavras.slice(0, achou).join(' ');
+      nome = palavras.slice(achou).join(' ').replace(/^(de|do|da)\s+/i, '');
+    }
+  }
+  let unidade = 'un';
+  let unidadeNova = false;
+  if (resto) {
+    const u = APELIDOS_UN[chaveUn(resto)];
+    if (u) unidade = u;
+    else {
+      unidade = resto.slice(0, 20);
+      unidadeNova = true;
+    }
+  }
+  nome = nome.replace(/[-:–]+$/, '').trim();
+  if (!nome) return null;
+  nome = nome.charAt(0).toUpperCase() + nome.slice(1);
+  return { nome_item: nome.slice(0, 80), quantidade, unidade, unidadeNova };
+}
+function lerVariosIngredientes(texto) {
+  return texto
+    .split(/[;\n]/)
+    .map(lerLinhaIngrediente)
+    .filter(Boolean);
+}
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const app = $('#app');
@@ -334,7 +434,7 @@ function formIngrediente(prefixo, g) {
     <input id="${prefixo}-item" list="${prefixo}-lista" placeholder="Ex.: cebola" autocomplete="off" value="${esc(it?.nome || '')}">
     <div class="grade-2">
       <div><label>Quantidade</label><input id="${prefixo}-qtd" type="number" inputmode="decimal" step="any" min="0" value="${g ? esc(g.quantidade) : ''}"></div>
-      <div><label>Unidade</label><select id="${prefixo}-un">${UNIDADES.map((u) => `<option ${u === un ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
+      <div><label>Unidade</label><select id="${prefixo}-un">${(UNIDADES.includes(un) ? UNIDADES : [...UNIDADES, un]).map((u) => `<option value="${esc(u)}" ${u === un ? 'selected' : ''}>${esc(fmtUn(u, 2))}</option>`).join('')}</select></div>
     </div>`;
 }
 
@@ -358,7 +458,7 @@ function lerFormIngrediente(prefixo) {
 function linhaIngrediente(g) {
   const it = S.d.itens.find((i) => i.id === g.item_id);
   return `<div class="ingrediente" data-linha-ing="${g.id}">
-    <span>${esc(it?.nome || '?')} <span class="qtd">${esc(fmtQtd(g.quantidade))} ${esc(g.unidade)}</span></span>
+    <span>${esc(it?.nome || '?')} <span class="qtd">${esc(fmtQtdUn(g.quantidade, g.unidade))}</span></span>
     <span class="acoes-ing">
       <button class="btn link peq" data-edit-ing="${g.id}">editar</button>
       <button class="btn link peq" data-del-ing="${g.id}">remover</button>
@@ -417,9 +517,12 @@ function modalPrato(id) {
     <div id="p-ings">
       ${ings.map(linhaIngrediente).join('') || '<p class="vazio">Nenhum ingrediente ainda.</p>'}
     </div>
-    <h3 style="margin-top:16px">Adicionar ingrediente</h3>
-    ${formIngrediente('pi')}
-    <div class="linha-botoes"><button class="btn" id="pi-ok">Adicionar</button></div>
+    <h3 style="margin-top:16px">Adicionar ingredientes</h3>
+    <p class="meta">Escreva tudo de uma vez, separando com ponto e vírgula. Ex.: arroz 3 x; tomate 5u; azeite 1l; sal 1 cc</p>
+    <textarea id="pi-texto" class="texto-ings" placeholder="arroz 3 x; tomate 5u; azeite 1l" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div id="pi-previa"></div>
+    <div class="linha-botoes"><button class="btn" id="pi-ok" disabled>Adicionar</button></div>
+    <p class="meta">Unidades: u (unidade), kg, g, l (litro), ml, x (xícara), cs (colher de sopa), cc (colher de chá), pct, cx, lata, garrafa, dz, maço, pote, saco.</p>
     <label for="p-obs" style="margin-top:18px">Observações</label>
     <input id="p-obs" value="${esc(p.observacoes || '')}" placeholder="Ex.: receita da Marcia">
     <p class="meta">O nome e as observações são salvos quando você sai do campo.</p>
@@ -429,16 +532,40 @@ function modalPrato(id) {
       <button class="btn perigo" id="p-del">Apagar prato</button>
     </div>`);
   const reabrir = () => modalPrato(id);
-  ligarFormIngrediente('pi');
   ligarLinhasIngrediente($('#p-ings'), reabrir);
   $('#p-x').onclick = fecharModal;
+  const previa = () => {
+    const lidos = lerVariosIngredientes($('#pi-texto').value);
+    $('#pi-previa').innerHTML = lidos.length
+      ? `<div class="previa-ings">${lidos
+          .map(
+            (g) => `<div class="ingrediente"><span>${esc(g.nome_item)}</span><span class="qtd">${
+              g.quantidade == null ? '<span class="erro">sem quantidade</span>' : esc(fmtQtdUn(g.quantidade, g.unidade))
+            }${g.unidadeNova ? ' <span class="meta">(unidade nova)</span>' : ''}</span></div>`
+          )
+          .join('')}</div>`
+      : '';
+    const ok = $('#pi-ok');
+    ok.disabled = !lidos.length;
+    ok.textContent = lidos.length > 1 ? `Adicionar ${lidos.length} ingredientes` : 'Adicionar';
+    return lidos;
+  };
+  $('#pi-texto').addEventListener('input', previa);
   $('#pi-ok').onclick = async () => {
-    const dados = lerFormIngrediente('pi');
-    if (!dados.nome_item) return aviso('Informe o item');
-    await api('ingrediente', 'POST', { ...dados, prato_id: id });
+    const lidos = previa();
+    if (!lidos.length) return aviso('Escreva pelo menos um ingrediente');
+    if (lidos.length > 30) return aviso('Coloque no máximo 30 de cada vez');
+    const itens = lidos.map((g) => ({ nome_item: g.nome_item, quantidade: g.quantidade ?? 0, unidade: g.unidade }));
+    $('#pi-ok').disabled = true;
+    try {
+      await api('ingredientes-lote', 'POST', { prato_id: id, itens });
+    } catch {
+      $('#pi-ok').disabled = false;
+      return;
+    }
     await recarregar();
     reabrir();
-    aviso('Ingrediente adicionado');
+    aviso(itens.length > 1 ? `${itens.length} ingredientes adicionados` : 'Ingrediente adicionado');
   };
   const salvarCampos = async () => {
     const nome = $('#p-nome').value.trim() || p.nome;
@@ -488,7 +615,7 @@ function renderCompras() {
           ${lista
             .map(
               (l) => `<div class="item ${l.status !== 'a_comprar' ? 'feito' : ''}">
-              <div class="item-topo"><span class="item-nome">${esc(l.nome)}</span><span class="qtd">${esc(fmtQtd(l.quantidade))} ${esc(l.unidade)}</span></div>
+              <div class="item-topo"><span class="item-nome">${esc(l.nome)}</span><span class="qtd">${esc(fmtQtdUn(l.quantidade, l.unidade))}</span></div>
               <div class="meta">Para: ${esc(l.usado_em)}</div>
               <div class="grade-3">
                 <select data-resp="${l.item_id}" aria-label="Quem compra">${opPessoas(l.responsavel_id)}</select>
@@ -550,7 +677,7 @@ async function copiarLista() {
   let txt = '*Lista de compras · Rio dos Cedros*\n\n';
   for (const l of lista) {
     const marca = l.status === 'a_comprar' ? '☐' : '☑';
-    txt += `${marca} ${l.nome}: ${fmtQtd(l.quantidade)} ${l.unidade}${l.responsavel ? ` (${l.responsavel})` : ''}\n`;
+    txt += `${marca} ${l.nome}: ${fmtQtdUn(l.quantidade, l.unidade)}${l.responsavel ? ` (${l.responsavel})` : ''}\n`;
   }
   try {
     await navigator.clipboard.writeText(txt);
