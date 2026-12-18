@@ -120,3 +120,39 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .previa-ings{margin-top:6px;padding:4px 10px;border:1px dashed var(--linha);border-radius:10px}
 .erro{color:#b3261e}
 .btn:disabled{opacity:.5;cursor:default}
+
+/* ---------- Cores do cardápio: uma por dia, uma por refeição ---------- */
+.cor-dia-0 { --dia: #0f766e; }  /* verde-água */
+.cor-dia-1 { --dia: #1d4ed8; }  /* azul */
+.cor-dia-2 { --dia: #7c3aed; }  /* roxo */
+.cor-dia-3 { --dia: #be185d; }  /* vinho */
+.cor-dia-4 { --dia: #c2410c; }  /* laranja */
+.cor-dia-5 { --dia: #a16207; }  /* mostarda */
+.cor-dia-6 { --dia: #15803d; }  /* verde */
+
+.atalhos-dias {
+  display: flex; gap: 6px; overflow-x: auto; padding: 0 0 12px;
+}
+.atalhos-dias a {
+  flex: 0 0 auto; text-decoration: none; color: #fff; background: var(--dia);
+  border-radius: 99px; padding: 5px 11px; font-size: .85rem; font-weight: 600;
+}
+.cartao.dia { padding: 0; overflow: hidden; border: 2px solid var(--dia); scroll-margin-top: 80px; }
+.cartao.dia > .dia-titulo { background: var(--dia); color: #fff; padding: 10px 14px; margin: 0; }
+.cartao.dia > .dia-titulo h2 { margin: 0; color: #fff; }
+.cartao.dia > .dia-titulo small { color: rgba(255,255,255,.9); font-weight: 600; font-size: .95rem; }
+.cartao.dia > .linha-botoes { padding: 0 14px 12px; }
+.cartao.dia > .refeicao { margin: 10px 12px 0; }
+
+.refeicao {
+  --ref: var(--verde); --ref-fundo: var(--verde-claro);
+  border-top: 0; border-left: 6px solid var(--ref); background: var(--ref-fundo);
+  border-radius: 12px; padding: 10px 12px;
+}
+.ref-cafe   { --ref: #b45309; --ref-fundo: #fef3c7; }
+.ref-almoco { --ref: #15803d; --ref-fundo: #dcfce7; }
+.ref-lanche { --ref: #be185d; --ref-fundo: #fce7f3; }
+.ref-jantar { --ref: #4338ca; --ref-fundo: #e0e7ff; }
+.ref-ceia   { --ref: #b91c1c; --ref-fundo: #fee2e2; }
+.refeicao .tipo { color: var(--ref); font-size: 1.02rem; }
+.refeicao .pratos li { background: #fff; }

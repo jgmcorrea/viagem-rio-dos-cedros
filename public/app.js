@@ -10,6 +10,7 @@ const S = {
 };
 
 const TIPOS = { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Café da tarde', jantar: 'Jantar', ceia: 'Ceia de Réveillon' };
+const ICONES = { cafe: '☕', almoco: '🍽️', lanche: '🍰', jantar: '🌙', ceia: '🎆' };
 const STATUS = { a_comprar: 'A comprar', comprado: 'Comprado', levo_de_casa: 'Levo de casa' };
 const UNIDADES = ['un', 'kg', 'g', 'L', 'ml', 'xícara', 'colher de sopa', 'colher de chá', 'pacote', 'caixa', 'lata', 'garrafa', 'dúzia', 'maço', 'pote', 'saco', 'peça'];
 
@@ -259,18 +260,24 @@ function agrupar(lista, chave) {
 function renderCardapio() {
   const porDia = agrupar(S.d.refeicoes, (r) => r.data);
   const dias = Object.keys(porDia).sort();
+  const atalhos = dias.length > 1
+    ? `<nav class="atalhos-dias">${dias
+        .map((dia, i) => `<a href="#dia-${esc(dia)}" class="cor-dia-${i % 7}">${esc(fmtData(dia).dia)}</a>`)
+        .join('')}</nav>`
+    : '';
   app.innerHTML =
-    dias
-      .map((dia) => {
+    atalhos +
+    (dias
+      .map((dia, i) => {
         const f = fmtData(dia);
         const refs = porDia[dia].sort((a, b) => a.ordem - b.ordem);
-        return `<section class="cartao">
+        return `<section class="cartao dia cor-dia-${i % 7}" id="dia-${esc(dia)}">
           <div class="dia-titulo"><h2>${esc(f.semana)}</h2><small>${esc(f.dia)}</small></div>
           ${refs.map(renderRefeicao).join('')}
           <div class="linha-botoes"><button class="btn link" data-nova-ref="${esc(dia)}">+ refeição neste dia</button></div>
         </section>`;
       })
-      .join('') || '<p class="vazio">Nenhuma refeição cadastrada.</p>';
+      .join('') || '<p class="vazio">Nenhuma refeição cadastrada.</p>');
 
   app.querySelectorAll('[data-ref]').forEach((b) => (b.onclick = () => modalRefeicao(b.dataset.ref)));
   app.querySelectorAll('[data-novo-prato]').forEach((b) => (b.onclick = () => novoPrato(b.dataset.novoPrato)));
@@ -281,9 +288,9 @@ function renderCardapio() {
 function renderRefeicao(r) {
   const pratos = S.d.pratos.filter((p) => p.refeicao_id === r.id);
   const coz = (r.cozinheiros || []).map((id) => pessoa(id)?.nome).filter(Boolean);
-  return `<div class="refeicao">
+  return `<div class="refeicao ref-${esc(r.tipo)}">
     <div class="refeicao-topo">
-      <span class="tipo">${esc(TIPOS[r.tipo] || r.tipo)}</span>
+      <span class="tipo">${ICONES[r.tipo] || ''} ${esc(TIPOS[r.tipo] || r.tipo)}</span>
       <button class="btn link peq" data-ref="${r.id}">editar</button>
     </div>
     ${coz.length ? `<div class="meta">Cozinha: ${esc(coz.join(', '))}</div>` : ''}
@@ -338,7 +345,7 @@ function modalRefeicao(id) {
   abrirModal(`
     <h2>${esc(TIPOS[r.tipo])} · ${esc(f.dia)}</h2>
     <label>Quem cozinha</label>
-    <div class="checks">
+    <div class="checks" id="r-coz">
       ${S.d.pessoas
         .map(
           (p) =>
@@ -357,7 +364,7 @@ function modalRefeicao(id) {
     </div>`);
   $('#r-x').onclick = fecharModal;
   $('#r-ok').onclick = async () => {
-    const cozinheiros = [...document.querySelectorAll('#modal-corpo .checks input:checked')].map((i) => i.value);
+    const cozinheiros = [...document.querySelectorAll('#r-coz input:checked')].map((i) => i.value);
     fecharModal();
     await salvar(`refeicoes/${id}`, 'PATCH', { cozinheiros, observacoes: $('#r-obs').value.trim() || null }, 'Salvo');
   };
