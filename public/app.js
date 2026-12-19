@@ -290,6 +290,20 @@ function renderCardapio() {
   app.querySelectorAll('[data-alca]').forEach((h) => h.addEventListener('pointerdown', iniciarArraste));
 }
 
+// Observações do prato: cada parte separada por ";" (ou Enter) vira uma linha
+function linhasObs(texto) {
+  return String(texto || '')
+    .split(/[;\n]/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+function listaObs(texto) {
+  const linhas = linhasObs(texto);
+  return linhas.length
+    ? `<ul class="obs-lista">${linhas.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+    : '';
+}
+
 // ----- Mover refeição de horário (arrastando ou pelo "Mover para") -----
 function nomeRefeicao(r) {
   return `${TIPOS[r.tipo] || r.tipo} de ${fmtData(r.data).dia}`;
@@ -672,7 +686,8 @@ function modalPrato(id) {
     <div class="linha-botoes"><button class="btn" id="pi-ok" disabled>Adicionar</button></div>
     <p class="meta">Unidades: u (unidade), kg, g, l (litro), ml, x (xícara), cs (colher de sopa), cc (colher de chá), pct, cx, lata, garrafa, dz, maço, pote, saco.</p>
     <label for="p-obs" style="margin-top:18px">Observações</label>
-    <input id="p-obs" value="${esc(p.observacoes || '')}" placeholder="Ex.: receita da Marcia">
+    <textarea id="p-obs" class="texto-obs" placeholder="Ex.: receita da Marcia; assar 40 min a 180 graus; servir com salada">${esc(p.observacoes || '')}</textarea>
+    <div id="p-obs-previa"></div>
     <p class="meta">O nome e as observações são salvos quando você sai do campo.</p>
     <p>${alterado(p)}</p>
     <div class="linha-botoes">
@@ -725,6 +740,9 @@ function modalPrato(id) {
   };
   $('#p-nome').onchange = salvarCampos;
   $('#p-obs').onchange = salvarCampos;
+  const previaObs = () => ($('#p-obs-previa').innerHTML = listaObs($('#p-obs').value));
+  $('#p-obs').addEventListener('input', previaObs);
+  previaObs();
   $('#p-del').onclick = async () => {
     if (!confirm('Apagar este prato e os ingredientes dele?')) return;
     fecharModal();
