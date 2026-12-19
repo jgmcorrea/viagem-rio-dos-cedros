@@ -265,7 +265,11 @@ function renderCardapio() {
         .map((dia, i) => `<a href="#dia-${esc(dia)}" class="cor-dia-${i % 7}">${esc(fmtData(dia).dia)}</a>`)
         .join('')}</nav>`
     : '';
+  const dica = dias.length
+    ? '<p class="meta dica-arrastar">Para mudar uma refeição de horário, segure o ⠿ e arraste até outra refeição.</p>'
+    : '';
   app.innerHTML =
+    dica +
     atalhos +
     (dias
       .map((dia, i) => {
@@ -283,14 +287,143 @@ function renderCardapio() {
   app.querySelectorAll('[data-novo-prato]').forEach((b) => (b.onclick = () => novoPrato(b.dataset.novoPrato)));
   app.querySelectorAll('[data-prato]').forEach((li) => (li.onclick = () => modalPrato(li.dataset.prato)));
   app.querySelectorAll('[data-nova-ref]').forEach((b) => (b.onclick = () => novaRefeicao(b.dataset.novaRef)));
+  app.querySelectorAll('[data-alca]').forEach((h) => h.addEventListener('pointerdown', iniciarArraste));
+}
+
+// ----- Mover refeição de horário (arrastando ou pelo "Mover para") -----
+function nomeRefeicao(r) {
+  return `${TIPOS[r.tipo] || r.tipo} de ${fmtData(r.data).dia}`;
+}
+function confirmar(titulo, texto, ok) {
+  return new Promise((resolve) => {
+    abrirModal(`
+      <h2>${esc(titulo)}</h2>
+      <p>${esc(texto)}</p>
+      <div class="linha-botoes">
+        <button class="btn" id="cf-ok">${esc(ok)}</button>
+        <button class="btn sec" id="cf-x">Cancelar</button>
+      </div>`);
+    $('#cf-ok').onclick = () => (fecharModal(), resolve(true));
+    $('#cf-x').onclick = () => (fecharModal(), resolve(false));
+  });
+}
+async function pedirMover(origemId, destinoId) {
+  const a = S.d.refeicoes.find((x) => x.id === origemId);
+  const b = S.d.refeicoes.find((x) => x.id === destinoId);
+  if (!a || !b || a.id === b.id) return;
+  const temB = S.d.pratos.some((p) => p.refeicao_id === b.id);
+  const ok = temB
+    ? await confirmar(
+        'Trocar de horário?',
+        `O ${nomeRefeicao(b)} já tem pratos. As duas refeições trocam de lugar: o que está no ${nomeRefeicao(a)} vai para o ${nomeRefeicao(b)}, e vice-versa. Quem cozinha e as observações vão junto.`,
+        'Trocar'
+      )
+    : await confirmar(
+        'Mudar de horário?',
+        `Os pratos do ${nomeRefeicao(a)} vão para o ${nomeRefeicao(b)}. Quem cozinha e as observações vão junto.`,
+        'Mover'
+      );
+  if (!ok) return;
+  await salvar('mover', 'POST', { origem: a.id, destino: b.id }, temB ? 'Refeições trocadas' : 'Refeição movida');
+}
+
+let arraste = null;
+function iniciarArraste(e) {
+  if (e.button > 0) return;
+  e.preventDefault();
+  const el = e.currentTarget.closest('.refeicao');
+  const caixa = el.getBoundingClientRect();
+  const fantasma = el.cloneNode(true);
+  fantasma.classList.add('fantasma');
+  fantasma.style.width = caixa.width + 'px';
+  document.body.appendChild(fantasma);
+  el.classList.add('arrastando');
+  arraste = { id: el.dataset.refId, el, fantasma, dx: e.clientX - caixa.left, dy: e.clientY - caixa.top, x: e.clientX, y: e.clientY, alvo: null };
+  posicionarFantasma();
+  window.addEventListener('pointermove', moverArraste, { passive: false });
+  window.addEventListener('pointerup', soltarArraste);
+  window.addEventListener('pointercancel', cancelarArraste);
+  requestAnimationFrame(rolarArraste);
+}
+function posicionarFantasma() {
+  const a = arraste;
+  a.fantasma.style.left = a.x - a.dx + 'px';
+  a.fantasma.style.top = a.y - a.dy + 'px';
+  const sob = document.elementFromPoint(a.x, a.y)?.closest('.refeicao[data-ref-id]');
+  const alvo = sob && sob !== a.el ? sob : null;
+  if (alvo !== a.alvo) {
+    a.alvo?.classList.remove('alvo');
+    alvo?.classList.add('alvo');
+    a.alvo = alvo;
+  }
+}
+function moverArraste(e) {
+  if (!arraste) return;
+  e.preventDefault();
+  arraste.x = e.clientX;
+  arraste.y = e.clientY;
+  posicionarFantasma();
+}
+// Rola a página sozinha quando o dedo chega perto da borda de cima ou de baixo
+function rolarArraste() {
+  if (!arraste) return;
+  const borda = 90;
+  const v = arraste.y < borda ? -14 : arraste.y > innerHeight - borda - 60 ? 14 : 0;
+  if (v) {
+    window.scrollBy(0, v);
+    posicionarFantasma();
+  }
+  requestAnimationFrame(rolarArraste);
+}
+function terminarArraste() {
+  const a = arraste;
+  arraste = null;
+  window.removeEventListener('pointermove', moverArraste);
+  window.removeEventListener('pointerup', soltarArraste);
+  window.removeEventListener('pointercancel', cancelarArraste);
+  a.fantasma.remove();
+  a.el.classList.remove('arrastando');
+  a.alvo?.classList.remove('alvo');
+  return a;
+}
+function soltarArraste() {
+  if (!arraste) return;
+  const a = terminarArraste();
+  if (a.alvo) pedirMover(a.id, a.alvo.dataset.refId);
+}
+function cancelarArraste() {
+  if (arraste) terminarArraste();
+}
+function blocoMover(r) {
+  const outras = S.d.refeicoes.filter((x) => x.id !== r.id).sort((a, b) => a.data.localeCompare(b.data) || a.ordem - b.ordem);
+  if (!outras.length) return '';
+  const porDia = agrupar(outras, (x) => x.data);
+  return `<h3 style="margin-top:16px">Mudar de horário</h3>
+    <p class="meta">Leva os pratos, quem cozinha e as observações para outra refeição. Se ela já tiver pratos, as duas trocam de lugar.</p>
+    <select id="mv-destino">
+      <option value="">Escolha a refeição</option>
+      ${Object.keys(porDia)
+        .sort()
+        .map((dia) => {
+          const f = fmtData(dia);
+          return `<optgroup label="${esc(f.semana)} ${esc(f.dia)}">${porDia[dia]
+            .map((x) => {
+              const n = S.d.pratos.filter((p) => p.refeicao_id === x.id).length;
+              return `<option value="${x.id}">${esc(TIPOS[x.tipo] || x.tipo)}${n ? ` (${n} ${n === 1 ? 'prato' : 'pratos'})` : ''}</option>`;
+            })
+            .join('')}</optgroup>`;
+        })
+        .join('')}
+    </select>
+    <div class="linha-botoes"><button class="btn" id="mv-ok">Mover</button></div>`;
 }
 
 function renderRefeicao(r) {
   const pratos = S.d.pratos.filter((p) => p.refeicao_id === r.id);
   const coz = (r.cozinheiros || []).map((id) => pessoa(id)?.nome).filter(Boolean);
-  return `<div class="refeicao ref-${esc(r.tipo)}">
+  return `<div class="refeicao ref-${esc(r.tipo)}" data-ref-id="${r.id}">
     <div class="refeicao-topo">
-      <span class="tipo">${ICONES[r.tipo] || ''} ${esc(TIPOS[r.tipo] || r.tipo)}</span>
+      <span class="tipo"><button class="alca" data-alca="${r.id}" aria-label="Arrastar para outro horário" title="Arrastar para outro horário">⠿</button>${ICONES[r.tipo] || ''} ${esc(TIPOS[r.tipo] || r.tipo)}</span>
       <button class="btn link peq" data-ref="${r.id}">editar</button>
     </div>
     ${coz.length ? `<div class="meta">Cozinha: ${esc(coz.join(', '))}</div>` : ''}
@@ -357,6 +490,7 @@ function modalRefeicao(id) {
     <input id="r-obs" value="${esc(r.observacoes || '')}" placeholder="Ex.: churrasco, fogão a lenha">
     <p>${alterado(r)}</p>
     ${blocoCopiar(r)}
+    ${blocoMover(r)}
     <div class="linha-botoes">
       <button class="btn" id="r-ok">Salvar</button>
       <button class="btn sec" id="r-x">Fechar</button>
@@ -377,6 +511,13 @@ function modalRefeicao(id) {
       if (trocar && !confirm(`${trocar} dia(s) marcado(s) já têm pratos, e eles serão trocados por estes. Continuar?`)) return;
       fecharModal();
       await salvar('copiar', 'POST', { origem: id, destinos }, `Copiado para ${destinos.length} dia(s)`);
+    };
+  }
+  if ($('#mv-ok')) {
+    $('#mv-ok').onclick = () => {
+      const destino = $('#mv-destino').value;
+      if (!destino) return aviso('Escolha para qual refeição');
+      pedirMover(id, destino);
     };
   }
   $('#r-del').onclick = async () => {

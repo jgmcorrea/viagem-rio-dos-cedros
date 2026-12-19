@@ -156,6 +156,29 @@ async function api(request, env, url) {
     return json(linha);
   }
 
+  // Mudar uma refeição de horário: pratos, quem cozinha e observações vão para a outra.
+  // Se a outra já tiver pratos, as duas trocam de lugar.
+  if (partes[0] === 'mover' && metodo === 'POST') {
+    const c = await request.json();
+    const origem = String(c.origem || '');
+    const destino = String(c.destino || '');
+    if (!UUID.test(origem) || !UUID.test(destino) || origem === destino) return json({ erro: 'Escolha para onde mover.' }, 400);
+    const refs = await db.get(`vg_refeicoes?select=id,cozinheiros,observacoes&id=in.(${origem},${destino})`);
+    const a = refs.find((r) => r.id === origem);
+    const b = refs.find((r) => r.id === destino);
+    if (!a || !b) return json({ erro: 'Refeição não encontrada.' }, 404);
+    const pratosB = await db.get(`vg_pratos?select=id&refeicao_id=eq.${destino}`);
+    const agora = new Date().toISOString();
+    const marca = { alterado_por: quem, alterado_em: agora };
+    await db.updateOnde('vg_pratos', `refeicao_id=eq.${origem}`, { refeicao_id: destino, ...marca });
+    if (pratosB.length) {
+      await db.updateOnde('vg_pratos', `id=in.(${pratosB.map((p) => p.id).join(',')})`, { refeicao_id: origem, ...marca });
+    }
+    await db.update('vg_refeicoes', destino, { cozinheiros: a.cozinheiros || [], observacoes: a.observacoes, ...marca });
+    await db.update('vg_refeicoes', origem, { cozinheiros: b.cozinheiros || [], observacoes: b.observacoes, ...marca });
+    return json({ ok: true, trocou: pratosB.length > 0 });
+  }
+
   // Copiar os pratos (com ingredientes) de uma refeição para outras; troca os pratos que já existiam lá
   if (partes[0] === 'copiar' && metodo === 'POST') {
     const c = await request.json();
@@ -251,6 +274,7 @@ function supabase(env) {
     update: async (t, id, linha) =>
       (await chama(`${t}?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(linha), headers: volta }))[0],
     remove: (t, id) => chama(`${t}?id=eq.${id}`, { method: 'DELETE' }),
+    updateOnde: (t, filtro, linha) => chama(`${t}?${filtro}`, { method: 'PATCH', body: JSON.stringify(linha) }),
     removeOnde: (t, filtro) => chama(`${t}?${filtro}`, { method: 'DELETE' }),
     insertMany: (t, linhas) => chama(t, { method: 'POST', body: JSON.stringify(linhas) }),
     rpc: (fn, args) => chama(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) }),

@@ -156,3 +156,18 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .ref-ceia   { --ref: #b91c1c; --ref-fundo: #fee2e2; }
 .refeicao .tipo { color: var(--ref); font-size: 1.02rem; }
 .refeicao .pratos li { background: #fff; }
+
+/* ---------- Arrastar refeição para outro horário ---------- */
+.alca {
+  touch-action: none; cursor: grab; border: 0; background: rgba(255,255,255,.7); color: var(--ref);
+  width: 34px; height: 34px; margin-right: 6px; border-radius: 8px; font-size: 1.1rem; line-height: 1; vertical-align: middle;
+}
+.alca:active { cursor: grabbing; }
+.tipo { display: inline-flex; align-items: center; }
+.refeicao.arrastando { opacity: .35; }
+.refeicao.alvo { outline: 3px dashed var(--ref); outline-offset: 2px; }
+.refeicao.fantasma {
+  position: fixed; z-index: 30; pointer-events: none; margin: 0 !important;
+  box-shadow: 0 10px 30px rgba(0,0,0,.25); transform: rotate(-1.5deg); opacity: .95;
+}
+.dica-arrastar { margin: 0 0 8px; }
