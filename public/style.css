@@ -35,7 +35,7 @@ main { max-width: 720px; margin: 0 auto; padding: 14px; }
 
 .abas {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   background: var(--cartao); border-top: 1px solid var(--linha);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -176,3 +176,12 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .texto-obs { min-height: 64px; }
 .obs-lista { margin: 6px 0 0; padding: 8px 10px 8px 28px; background: var(--verde-claro); border-radius: 10px; }
 .obs-lista li { margin: 2px 0; }
+
+/* ---------- O que cada um vai levar ---------- */
+.levar-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--linha); }
+.levar-item:first-of-type { border-top: 0; }
+.levar-item label { flex: 1; display: flex; align-items: center; gap: 10px; margin: 0; color: var(--texto); font-size: 1rem; }
+.levar-item input[type=checkbox] { width: 22px; height: 22px; flex-shrink: 0; }
+.levar-item.feito label span { text-decoration: line-through; color: var(--suave); }
+.pessoa-titulo { display: flex; justify-content: space-between; align-items: baseline; }
+.pessoa-titulo small { color: var(--suave); }

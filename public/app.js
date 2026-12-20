@@ -7,6 +7,8 @@ const S = {
   d: null, // dados vindos da API
   filtroMeus: false,
   filtroFalta: false,
+  levarMeu: false,
+  levarFalta: false,
 };
 
 const TIPOS = { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Café da tarde', jantar: 'Jantar', ceia: 'Ceia de Réveillon' };
@@ -249,7 +251,7 @@ function render() {
   eu.hidden = false;
   eu.textContent = '👤 ' + S.eu;
   document.querySelectorAll('#abas button').forEach((b) => b.classList.toggle('ativa', b.dataset.aba === S.aba));
-  ({ cardapio: renderCardapio, compras: renderCompras, casa: renderCasa, pessoas: renderPessoas })[S.aba]();
+  ({ cardapio: renderCardapio, compras: renderCompras, levar: renderLevar, casa: renderCasa, pessoas: renderPessoas })[S.aba]();
 }
 
 function agrupar(lista, chave) {
@@ -852,6 +854,121 @@ async function copiarLista() {
     abrirModal(`<h2>Copie a lista</h2><textarea readonly>${esc(txt)}</textarea>
       <div class="linha-botoes"><button class="btn sec" onclick="document.getElementById('modal').close()">Fechar</button></div>`);
   }
+}
+
+// ----- O que cada um vai levar -----
+function renderLevar() {
+  const levar = S.d.levar || [];
+  const euId = S.d.pessoas.find((p) => p.nome === S.eu)?.id;
+  let lista = levar;
+  if (S.levarMeu) lista = lista.filter((l) => l.pessoa_id === euId);
+  if (S.levarFalta) lista = lista.filter((l) => !l.separado);
+  const porPessoa = agrupar(lista, (l) => l.pessoa_id);
+  const falta = levar.filter((l) => !l.separado).length;
+  const opPessoas = S.d.pessoas.map((p) => `<option value="${p.id}" ${p.id === euId ? 'selected' : ''}>${esc(p.nome)}</option>`).join('');
+  app.innerHTML = `
+    <section class="cartao">
+      <h2>O que cada um vai levar</h2>
+      <p class="meta">Coisas de casa: frigideira, batedeira, cooler… Dá para colocar várias de uma vez, separando com ponto e vírgula.</p>
+      <label for="lv-pessoa">Quem leva</label>
+      <select id="lv-pessoa">${opPessoas}</select>
+      <label for="lv-itens">O que</label>
+      <textarea id="lv-itens" class="texto-obs" placeholder="frigideira grande; batedeira; cooler"></textarea>
+      <div id="lv-previa"></div>
+      <div class="linha-botoes"><button class="btn" id="lv-ok" disabled>Adicionar</button></div>
+    </section>
+    ${
+      levar.length
+        ? `<div class="resumo">
+            <div><b>${levar.length}</b><span class="meta">coisas</span></div>
+            <div><b>${falta}</b><span class="meta">falta separar</span></div>
+          </div>
+          <div class="filtros">
+            <button class="chip ${S.levarMeu ? 'ativo' : ''}" id="lv-meu">Só o meu</button>
+            <button class="chip ${S.levarFalta ? 'ativo' : ''}" id="lv-falta">Só o que falta separar</button>
+          </div>`
+        : ''
+    }
+    ${
+      S.d.pessoas
+        .filter((p) => porPessoa[p.id])
+        .map((p) => {
+          const itens = porPessoa[p.id];
+          return `<section class="cartao">
+            <div class="pessoa-titulo"><h2>${esc(p.nome)}</h2><small>${itens.length} ${itens.length === 1 ? 'coisa' : 'coisas'}</small></div>
+            ${itens
+              .map(
+                (l) => `<div class="levar-item ${l.separado ? 'feito' : ''}">
+                  <label><input type="checkbox" data-lv-sep="${l.id}" ${l.separado ? 'checked' : ''}><span>${esc(l.item)}</span></label>
+                  <button class="btn link peq" data-lv-edit="${l.id}">editar</button>
+                </div>`
+              )
+              .join('')}
+          </section>`;
+        })
+        .join('') ||
+      (levar.length
+        ? '<p class="vazio">Nada com esse filtro.</p>'
+        : '<p class="vazio">Ninguém colocou nada ainda.</p>')
+    }`;
+  const previa = () => {
+    const partes = linhasObs($('#lv-itens').value);
+    $('#lv-previa').innerHTML = listaObs($('#lv-itens').value);
+    $('#lv-ok').disabled = !partes.length;
+    $('#lv-ok').textContent = partes.length > 1 ? `Adicionar ${partes.length} coisas` : 'Adicionar';
+    return partes;
+  };
+  $('#lv-itens').addEventListener('input', previa);
+  $('#lv-ok').onclick = async () => {
+    const partes = previa();
+    if (!partes.length) return;
+    if (partes.length > 30) return aviso('Coloque no máximo 30 de cada vez');
+    const pessoa_id = $('#lv-pessoa').value;
+    $('#lv-ok').disabled = true;
+    try {
+      for (const item of partes) await api('levar', 'POST', { pessoa_id, item: item.slice(0, 200) });
+    } catch {
+      $('#lv-ok').disabled = false;
+      return;
+    }
+    await recarregar();
+    aviso(partes.length > 1 ? `${partes.length} coisas adicionadas` : 'Adicionado');
+  };
+  if ($('#lv-meu')) {
+    $('#lv-meu').onclick = () => ((S.levarMeu = !S.levarMeu), render());
+    $('#lv-falta').onclick = () => ((S.levarFalta = !S.levarFalta), render());
+  }
+  app.querySelectorAll('[data-lv-sep]').forEach(
+    (c) => (c.onchange = () => salvar(`levar/${c.dataset.lvSep}`, 'PATCH', { separado: c.checked }, c.checked ? 'Separado' : 'Desmarcado'))
+  );
+  app.querySelectorAll('[data-lv-edit]').forEach((b) => (b.onclick = () => modalLevar(b.dataset.lvEdit)));
+}
+function modalLevar(id) {
+  const l = (S.d.levar || []).find((x) => x.id === id);
+  if (!l) return;
+  abrirModal(`
+    <h2>Editar</h2>
+    <label for="ml-item">O que</label>
+    <input id="ml-item" value="${esc(l.item)}">
+    <label for="ml-pessoa">Quem leva</label>
+    <select id="ml-pessoa">${S.d.pessoas.map((p) => `<option value="${p.id}" ${p.id === l.pessoa_id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select>
+    <p>${alterado(l)}</p>
+    <div class="linha-botoes">
+      <button class="btn" id="ml-ok">Salvar</button>
+      <button class="btn sec" id="ml-x">Fechar</button>
+      <button class="btn perigo" id="ml-del">Tirar da lista</button>
+    </div>`);
+  $('#ml-x').onclick = fecharModal;
+  $('#ml-ok').onclick = async () => {
+    const item = $('#ml-item').value.trim();
+    if (!item) return aviso('Escreva o que vai levar');
+    fecharModal();
+    await salvar(`levar/${id}`, 'PATCH', { item: item.slice(0, 200), pessoa_id: $('#ml-pessoa').value }, 'Salvo');
+  };
+  $('#ml-del').onclick = async () => {
+    fecharModal();
+    await salvar(`levar/${id}`, 'DELETE', null, 'Tirado da lista');
+  };
 }
 
 // ----- A casa -----

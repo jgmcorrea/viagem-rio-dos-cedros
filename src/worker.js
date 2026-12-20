@@ -12,6 +12,7 @@ const TABELAS = {
   itens: { tabela: 'vg_itens', campos: ['nome', 'categoria', 'unidade_padrao'] },
   ingredientes: { tabela: 'vg_ingredientes', campos: ['prato_id', 'item_id', 'quantidade', 'unidade', 'observacao'] },
   casa: { tabela: 'vg_casa', campos: ['titulo', 'texto', 'ordem'] },
+  levar: { tabela: 'vg_levar', campos: ['pessoa_id', 'item', 'separado'] },
 };
 const CAMPOS_COMPRAS = ['responsavel_id', 'status', 'valor_pago', 'observacao'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,7 +68,7 @@ async function api(request, env, url) {
   const db = supabase(env);
 
   if (partes[0] === 'dados' && metodo === 'GET') {
-    const [pessoas, refeicoes, pratos, itens, ingredientes, casa, lista] = await Promise.all([
+    const [pessoas, refeicoes, pratos, itens, ingredientes, casa, lista, levar] = await Promise.all([
       db.get('vg_pessoas?select=*&order=ordem'),
       db.get('vg_refeicoes?select=*&order=data,ordem'),
       db.get('vg_pratos?select=*&order=alterado_em'),
@@ -75,8 +76,9 @@ async function api(request, env, url) {
       db.get('vg_ingredientes?select=*&order=alterado_em'),
       db.get('vg_casa?select=*&order=ordem'),
       db.get('vg_lista_compras?select=*&order=categoria,nome'),
+      db.get('vg_levar?select=*&order=alterado_em').catch(() => []),
     ]);
-    return json({ pessoas, refeicoes, pratos, itens, ingredientes, casa, lista });
+    return json({ pessoas, refeicoes, pratos, itens, ingredientes, casa, lista, levar });
   }
 
   // Ingrediente com nome do item: acha ou cria o item no catálogo
