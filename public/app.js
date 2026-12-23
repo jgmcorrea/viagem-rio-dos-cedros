@@ -763,12 +763,20 @@ function limparNomeItem(nome) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+// Nomes diferentes que são o mesmo produto na compra (o João pediu para juntar)
+const MESMO_PRODUTO = {
+  trigo: 'farinha de trigo',
+  'cebola media': 'cebola',
+  'dente de alho': 'alho',
+};
+const NOME_PRODUTO = { 'farinha de trigo': 'Farinha de trigo', cebola: 'Cebola', alho: 'Alho' };
 // Mesmo item com maiúsculas, acentos ou plural diferentes vira a mesma chave
 function chaveItem(nome) {
-  return semAcento(limparNomeItem(nome).toLowerCase())
+  const k = semAcento(limparNomeItem(nome).toLowerCase())
     .split(' ')
     .map((w) => (w.length > 3 && /oes$/.test(w) ? w.slice(0, -3) + 'ao' : w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w))
     .join(' ');
+  return MESMO_PRODUTO[k] || k;
 }
 // g e kg somam juntos; ml e L também. O resto soma só quando a unidade é igual.
 function somarQuantidades(partes) {
@@ -818,7 +826,7 @@ function listaJunta() {
         if (nome) gr.nomes.set(nome, (gr.nomes.get(nome) || 0) + 1);
       }
       for (const l of gr.linhas) if (!gr.nomes.size) gr.nomes.set(limparNomeItem(l.nome), 1);
-      const nome = [...gr.nomes].sort((a, b) => b[1] - a[1] || (/^\p{Lu}/u.test(b[0]) ? 1 : 0) - (/^\p{Lu}/u.test(a[0]) ? 1 : 0))[0][0];
+      const nome = NOME_PRODUTO[gr.chave] || [...gr.nomes].sort((a, b) => b[1] - a[1] || (/^\p{Lu}/u.test(b[0]) ? 1 : 0) - (/^\p{Lu}/u.test(a[0]) ? 1 : 0))[0][0];
       const status = gr.linhas.every((l) => l.status === gr.linhas[0].status) ? gr.linhas[0].status : 'a_comprar';
       const resp = gr.linhas.find((l) => l.responsavel_id);
       const valores = new Map(gr.linhas.filter((l) => l.valor_pago != null).map((l) => [l.item_id, Number(l.valor_pago)]));
