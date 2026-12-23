@@ -185,3 +185,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .levar-item.feito label span { text-decoration: line-through; color: var(--suave); }
 .pessoa-titulo { display: flex; justify-content: space-between; align-items: baseline; }
 .pessoa-titulo small { color: var(--suave); }
+
+/* ---------- Lista de compras junta ---------- */
+.origens { margin-top: 4px; font-size: .85rem; color: var(--suave); }
+.origens summary { cursor: pointer; color: var(--agua); }
+.origens ul { margin: 4px 0 0; padding-left: 18px; }
+.origens li { margin: 2px 0; }

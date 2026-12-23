@@ -753,15 +753,108 @@ function modalPrato(id) {
 }
 
 // ----- Compras -----
+// ----- Lista de compras: junta os itens iguais -----
+// Tira marcadores colados de receitas ("•", "☐", "-"), caracteres invisíveis e vírgula no fim
+function limparNomeItem(nome) {
+  return String(nome || '')
+    .replace(/[\u200B-\u200F\u2060\uFEFF\uFE0E\uFE0F]/g, '')
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .replace(/[\s,.;:]+$/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+// Mesmo item com maiúsculas, acentos ou plural diferentes vira a mesma chave
+function chaveItem(nome) {
+  return semAcento(limparNomeItem(nome).toLowerCase())
+    .split(' ')
+    .map((w) => (w.length > 3 && /oes$/.test(w) ? w.slice(0, -3) + 'ao' : w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w))
+    .join(' ');
+}
+// g e kg somam juntos; ml e L também. O resto soma só quando a unidade é igual.
+function somarQuantidades(partes) {
+  const massa = { g: 1, kg: 1000 };
+  const volume = { ml: 1, L: 1000 };
+  const somas = new Map();
+  let semQtd = false;
+  for (const { quantidade, unidade } of partes) {
+    const q = Number(quantidade) || 0;
+    if (!q) {
+      semQtd = true;
+      continue;
+    }
+    const chave = unidade in massa ? '#massa' : unidade in volume ? '#volume' : unidade;
+    const fator = massa[unidade] || volume[unidade] || 1;
+    somas.set(chave, (somas.get(chave) || 0) + q * fator);
+  }
+  const textos = [...somas].map(([chave, q]) => {
+    if (chave === '#massa') return q >= 1000 ? fmtQtdUn(Math.round(q) / 1000, 'kg') : fmtQtdUn(Math.round(q * 10) / 10, 'g');
+    if (chave === '#volume') return q >= 1000 ? fmtQtdUn(Math.round(q) / 1000, 'L') : fmtQtdUn(Math.round(q * 10) / 10, 'ml');
+    return fmtQtdUn(Math.round(q * 1000) / 1000, chave);
+  });
+  return textos.length ? textos.join(' + ') : semQtd ? 'sem quantidade' : '';
+}
+function origemIngrediente(g) {
+  const p = g.prato_id && S.d.pratos.find((x) => x.id === g.prato_id);
+  if (!p) return { texto: 'Avulso', ordem: '9' };
+  const r = S.d.refeicoes.find((x) => x.id === p.refeicao_id);
+  const quando = r ? `${TIPOS[r.tipo] || r.tipo} ${fmtData(r.data).dia}` : '';
+  return { texto: `${p.nome}${quando ? ` (${quando})` : ''}`, ordem: r ? r.data + r.ordem : '8' };
+}
+function listaJunta() {
+  const grupos = new Map();
+  for (const l of S.d.lista) {
+    const k = chaveItem(l.nome);
+    if (!grupos.has(k)) grupos.set(k, { chave: k, linhas: [], ids: [], nomes: new Map() });
+    const gr = grupos.get(k);
+    gr.linhas.push(l);
+    if (!gr.ids.includes(l.item_id)) gr.ids.push(l.item_id);
+  }
+  return [...grupos.values()]
+    .map((gr) => {
+      const ings = S.d.ingredientes.filter((g) => gr.ids.includes(g.item_id));
+      // Nome mostrado: o jeito de escrever que mais aparece, de preferência com maiúscula
+      for (const g of ings) {
+        const nome = limparNomeItem(S.d.itens.find((i) => i.id === g.item_id)?.nome);
+        if (nome) gr.nomes.set(nome, (gr.nomes.get(nome) || 0) + 1);
+      }
+      for (const l of gr.linhas) if (!gr.nomes.size) gr.nomes.set(limparNomeItem(l.nome), 1);
+      const nome = [...gr.nomes].sort((a, b) => b[1] - a[1] || (/^\p{Lu}/u.test(b[0]) ? 1 : 0) - (/^\p{Lu}/u.test(a[0]) ? 1 : 0))[0][0];
+      const status = gr.linhas.every((l) => l.status === gr.linhas[0].status) ? gr.linhas[0].status : 'a_comprar';
+      const resp = gr.linhas.find((l) => l.responsavel_id);
+      const valores = new Map(gr.linhas.filter((l) => l.valor_pago != null).map((l) => [l.item_id, Number(l.valor_pago)]));
+      const origens = ings
+        .map((g) => ({ ...origemIngrediente(g), qtd: Number(g.quantidade) ? fmtQtdUn(g.quantidade, g.unidade) : '' }))
+        .sort((a, b) => a.ordem.localeCompare(b.ordem));
+      return {
+        nome: nome.charAt(0).toUpperCase() + nome.slice(1),
+        ids: gr.ids,
+        quantidade: somarQuantidades(gr.linhas.map((l) => ({ quantidade: l.quantidade, unidade: l.unidade }))),
+        status,
+        responsavel_id: resp?.responsavel_id || null,
+        responsavel: resp?.responsavel || null,
+        valor_pago: valores.size ? [...valores.values()].reduce((a, b) => a + b, 0) : null,
+        origens,
+        ultimo: gr.linhas.filter((l) => l.alterado_em).sort((a, b) => b.alterado_em.localeCompare(a.alterado_em))[0],
+      };
+    })
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+async function salvarGrupo(ids, campos, msg) {
+  for (const id of ids) await api(`compras/${id}`, 'PUT', campos);
+  await recarregar();
+  aviso(msg);
+}
+
 function renderCompras() {
   const euId = S.d.pessoas.find((p) => p.nome === S.eu)?.id;
-  let lista = S.d.lista;
+  const todos = listaJunta();
+  S.grupos = todos;
+  let lista = todos;
   if (S.filtroMeus) lista = lista.filter((l) => l.responsavel_id === euId);
   if (S.filtroFalta) lista = lista.filter((l) => l.status === 'a_comprar');
-  const total = S.d.lista.length;
-  const semDono = S.d.lista.filter((l) => !l.responsavel_id).length;
-  const falta = S.d.lista.filter((l) => l.status === 'a_comprar').length;
-  lista = [...lista].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const total = todos.length;
+  const semDono = todos.filter((l) => !l.responsavel_id).length;
+  const falta = todos.filter((l) => l.status === 'a_comprar').length;
   const opPessoas = (sel) =>
     `<option value="">Ninguém ainda</option>` +
     S.d.pessoas.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.nome)}</option>`).join('');
@@ -780,19 +873,22 @@ function renderCompras() {
     ${
       lista.length
         ? `<section class="cartao"><h2>Lista de compras</h2>
+          <p class="meta">Itens iguais de pratos diferentes aparecem juntos, com as quantidades somadas.</p>
           ${lista
             .map(
-              (l) => `<div class="item ${l.status !== 'a_comprar' ? 'feito' : ''}">
-              <div class="item-topo"><span class="item-nome">${esc(l.nome)}</span><span class="qtd">${esc(fmtQtdUn(l.quantidade, l.unidade))}</span></div>
-              <div class="meta">Para: ${esc(l.usado_em)}</div>
+              (l, i) => `<div class="item ${l.status !== 'a_comprar' ? 'feito' : ''}">
+              <div class="item-topo"><span class="item-nome">${esc(l.nome)}</span><span class="qtd">${esc(l.quantidade)}</span></div>
+              <details class="origens"><summary>De onde vem (${l.origens.length})</summary><ul>${l.origens
+                .map((o) => `<li>${esc(o.texto)}${o.qtd ? `: <b>${esc(o.qtd)}</b>` : ''}</li>`)
+                .join('')}</ul></details>
               <div class="grade-3">
-                <select data-resp="${l.item_id}" aria-label="Quem compra">${opPessoas(l.responsavel_id)}</select>
-                <select data-status="${l.item_id}" aria-label="Situação">${Object.entries(STATUS)
+                <select data-resp="${i}" aria-label="Quem compra">${opPessoas(l.responsavel_id)}</select>
+                <select data-status="${i}" aria-label="Situação">${Object.entries(STATUS)
                   .map(([k, v]) => `<option value="${k}" ${k === l.status ? 'selected' : ''}>${esc(v)}</option>`)
                   .join('')}</select>
-                <input data-valor="${l.item_id}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="R$ pago" value="${l.valor_pago ?? ''}" aria-label="Valor pago">
+                <input data-valor="${i}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="R$ pago" value="${l.valor_pago ?? ''}" aria-label="Valor pago">
               </div>
-              ${alterado(l)}
+              ${alterado(l.ultimo)}
             </div>`
             )
             .join('')}
@@ -816,16 +912,24 @@ function renderCompras() {
     if (!dados.nome_item) return aviso('Informe o item');
     await salvar('ingrediente', 'POST', { ...dados, prato_id: null }, 'Item adicionado');
   };
+  const grupo = (el, k) => lista[Number(el.dataset[k])];
   app.querySelectorAll('[data-resp]').forEach(
-    (s) => (s.onchange = () => salvar(`compras/${s.dataset.resp}`, 'PUT', { responsavel_id: s.value || null }, 'Salvo'))
+    (s) => (s.onchange = () => salvarGrupo(grupo(s, 'resp').ids, { responsavel_id: s.value || null }, 'Salvo'))
   );
   app.querySelectorAll('[data-status]').forEach(
-    (s) => (s.onchange = () => salvar(`compras/${s.dataset.status}`, 'PUT', { status: s.value }, 'Salvo'))
+    (s) => (s.onchange = () => salvarGrupo(grupo(s, 'status').ids, { status: s.value }, 'Salvo'))
   );
+  // O valor pago fica guardado em um item só, para não contar duas vezes
   app.querySelectorAll('[data-valor]').forEach(
     (i) =>
-      (i.onchange = () =>
-        salvar(`compras/${i.dataset.valor}`, 'PUT', { valor_pago: i.value === '' ? null : Number(i.value) }, 'Salvo'))
+      (i.onchange = async () => {
+        const ids = grupo(i, 'valor').ids;
+        const valor = i.value === '' ? null : Number(i.value);
+        await api(`compras/${ids[0]}`, 'PUT', { valor_pago: valor });
+        for (const id of ids.slice(1)) await api(`compras/${id}`, 'PUT', { valor_pago: null });
+        await recarregar();
+        aviso('Salvo');
+      })
   );
   if ($('#av-lista')) ligarLinhasIngrediente($('#av-lista'), render);
 }
@@ -837,15 +941,14 @@ function renderAvulsos() {
 }
 
 async function copiarLista() {
-  let lista = S.d.lista;
+  let lista = listaJunta();
   const euId = S.d.pessoas.find((p) => p.nome === S.eu)?.id;
   if (S.filtroMeus) lista = lista.filter((l) => l.responsavel_id === euId);
   if (S.filtroFalta) lista = lista.filter((l) => l.status === 'a_comprar');
-  lista = [...lista].sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
   let txt = '*Lista de compras · Rio dos Cedros*\n\n';
   for (const l of lista) {
     const marca = l.status === 'a_comprar' ? '☐' : '☑';
-    txt += `${marca} ${l.nome}: ${fmtQtdUn(l.quantidade, l.unidade)}${l.responsavel ? ` (${l.responsavel})` : ''}\n`;
+    txt += `${marca} ${l.nome}: ${l.quantidade}${l.responsavel ? ` (${l.responsavel})` : ''}\n`;
   }
   try {
     await navigator.clipboard.writeText(txt);
